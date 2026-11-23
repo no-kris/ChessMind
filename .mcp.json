@@ -74,6 +74,14 @@
       "env": {
         "COURSETOOLS_ROLE": "reviewer"
       }
+    },
+    "storage": {
+      "type": "http",
+      "url": "http://127.0.0.1:8001/mcp"
+    },
+    "retrieval": {
+      "type": "http",
+      "url": "http://127.0.0.1:8002/mcp"
     }
   }
 }
