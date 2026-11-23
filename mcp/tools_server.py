@@ -37,6 +37,7 @@ deliberately small and should be used only for local course exercises.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import os
 import subprocess
@@ -187,6 +188,17 @@ def file_read(path: str) -> str:
     if not target.exists() or not target.is_file():
         raise FileNotFoundError(path)
     return target.read_text(encoding="utf-8")
+
+
+@mcp.tool()
+def file_sha256(path: str) -> str:
+    """Return the sha256 of a file's raw bytes under the project root (read-only)."""
+    authorize("file_sha256")
+    target = safe_path(path)
+    if not target.exists() or not target.is_file():
+        raise FileNotFoundError(path)
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    return f"{digest}  {target.relative_to(ROOT).as_posix()}"
 
 
 @mcp.tool()

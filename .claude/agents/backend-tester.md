@@ -11,6 +11,7 @@ tools:
   - mcp__coursetools_tester__file_write
   - mcp__coursetools_tester__git_status
   - mcp__coursetools_tester__test_runner
+  - mcp__coursetools_tester__file_sha256
 disallowedTools:
   - mcp__coursetools_tester__codebase_search
   - mcp__coursetools_tester__shell
