@@ -85,3 +85,27 @@ Baseline suite (test_runner, `uv run pytest`): 123 passed, exit 0. The two `test
 - The OSError test uses a realistic FileNotFoundError that carries the path. It asserts that the path is absent from the message (spec 2.1), so the implementer cannot use `str(exc)` as `{reason}`.
 
 **Files written:** the three test files above (new), `red-proof.md` (new), this log entry. No refused tool calls.
+
+## Run 2026-11-23: orchestrator red stage, fork-detection-2026-11-23
+
+**Baseline** (branch `main`). `git status --short` at stage start (exit 0): 42 tracked files modified, plus untracked `.memory/storage.db` and `docs/orchestrator-runs/fork-detection-2026-11-23/`. That is three more modified files than the 39 in the run's `log.md` (`.claude/agents/backend-tester.md`, `mcp/roles.allowlist.json`, `mcp/tools_server.py`, consistent with the H1 `file_sha256` grant). All were pre-existing and none was touched. Baseline suite (test_runner, `uv run pytest`): 223 passed, exit 0. The engine tests ran, so STOCKFISH_PATH is set.
+
+**Position confirmation:** spec section 5 forbids frozen confirmation assertions in `test_forks.py`, so I wrote a separate scratch file `backend/tests/test_forks_spec_positions.py` (29 cases, python-chess only). It checks every spec FEN for validity and exact geometric forks, the two 5.4 preconditions, and the 5.8 error inputs. All passed (252 passed, exit 0), including the three [verify] positions. No expected value was changed. To run it after `test_forks.py` existed, I briefly replaced `test_forks.py` with a placeholder and then restored it. The hash is identical before and after (`6acead...`).
+
+**Added:** `backend/tests/test_forks.py` (15 functions, 32 cases, spec 5.1 to 5.9 names, ids and values) and the scratch file above.
+
+**Red run:** exit 2. `ModuleNotFoundError: No module named 'app.services.forks'` at collection, then "Interrupted: 1 error during collection". This proves only that the module is missing, not each assertion. The details, both full file copies and the sha256 values are in `docs/orchestrator-runs/fork-detection-2026-11-23/red-proof.md`.
+
+**Observation:** the scratch file adds a second new test file beyond spec section 6, and it departs from "one test file per module". It is listed in `red-proof.md` so that G2 counts it, and it must stay green.
+
+**Files written:** `backend/tests/test_forks.py` (new), `backend/tests/test_forks_spec_positions.py` (new), `red-proof.md` (new), this log entry. No refused tool calls.
+
+## Run 2026-11-23: orchestrator green stage, fork-detection-2026-11-23, round 1
+
+**Integrity (checked before running tests):** I read `test_forks.py` and `test_forks_spec_positions.py` and both are identical to the copies quoted in `red-proof.md`. Their `file_sha256` values match the red-proof values (`6acead27...` and `4274e47b...`). `git_status` shows no new file under `backend/tests/` beyond the two listed in `red-proof.md`, and no `frontend/` changes, so no `npm run build` was run. The other new untracked entries since Stage 3 are `backend/app/services/forks.py` (implementer) and `.memory/storage-audit.log` (not created by the tester; reported for attribution).
+
+**Green run:** `uv run pytest` (test_runner, path `backend`): exit 0, 284 collected, 284 passed, 1 warning (the pre-existing starlette deprecation). That matches the expected 223 + 29 + 32. Full verbatim output is in `docs/orchestrator-runs/fork-detection-2026-11-23/green-report-round-1.md`.
+
+**Not proven:** whether each assertion would catch a wrong implementation (same caveat as the red stage). Coverage was not measured.
+
+**Files written:** `green-report-round-1.md` (new), this log entry. No test or production file was touched. No refused tool calls.
