@@ -3,28 +3,36 @@
 The routing and permission contract for the TDD orchestration workflow. The
 orchestrator agent (`.claude/agents/orchestrator.md`) names this file as its
 full contract. For the visual flow, see
-[orchestration-diagram.md](orchestration-diagram.md).
+[orchestration-diagram.md](orchestration-diagram.md). For the detailed
+storage/retrieval access review, see
+[storage-retrieval-access.md](storage-retrieval-access.md).
 
-Sources: the five agent files in `.claude/agents/`, `mcp/tools_server.py`,
-`mcp/roles.allowlist.json`, `mcp/write_scopes.json`. Last updated: 2026-11-17.
+Sources: the five agent files in `.claude/agents/`, `.mcp.json`,
+`.claude/settings.json`, `.claude/hooks/enforce-memory-policy.sh`,
+`mcp/tools_server.py`, `mcp/roles.allowlist.json`, `mcp/write_scopes.json`,
+`mcp/retrieval/server.py`, `mcp/storage/server.py`. Last updated: 2026-11-23.
 
 ---
 
 ## 1. Roles
 
-| Pipeline role | Agent file | MCP server (role) | Invoked by | Writes |
-|---------------|-----------|------------------|------------|--------|
+| Pipeline role | Agent file | MCP servers | Invoked by | Writes |
+|---------------|-----------|-------------|------------|--------|
 | Orchestrator | `orchestrator.md` | `coursetools_orchestrator` | Human | `docs/orchestrator-runs/<run-id>/log.md` only |
-| Planner | `planner.md` | `coursetools_planner` | Orchestrator (first) | `docs/orchestrator-runs/<run-id>/spec.md` only |
+| Planner | `planner.md` | `coursetools_planner`, `retrieval`, `storage` (read-only) | Orchestrator (first) | `docs/orchestrator-runs/<run-id>/spec.md` only |
 | Tester | `backend-tester.md` | `coursetools_tester` | Orchestrator (twice: red, green) | New files under `backend/tests/`, `red-proof.md`, `green-report-round-<N>.md`, its log |
-| Implementer | `endpoint-builder.md` | `coursetools_implementer` | Orchestrator (after G1) | New files under `backend/app/api/**`, new modules under `backend/app/services/`, `docs/orchestrator-runs/<run-id>/implementer-log.md` |
-| Reviewer | `reviewer.md` | `coursetools_reviewer` | Orchestrator (after G2) | `docs/orchestrator-runs/<run-id>/review.md` only |
+| Implementer | `endpoint-builder.md` | `coursetools_implementer`, `storage` (append-only) | Orchestrator (after G1) | New files under `backend/app/api/**`, new modules under `backend/app/services/`, `docs/orchestrator-runs/<run-id>/implementer-log.md`, append-only `proj-lessons` storage entry |
+| Reviewer | `reviewer.md` | `coursetools_reviewer`, `retrieval` | Orchestrator (after G2) | `docs/orchestrator-runs/<run-id>/review.md` only |
 
-Each role has its own server process, started with that role in
-`COURSETOOLS_ROLE` (§3, "Server registration"). An agent is granted only its
-own server's tools, so the role a call runs as is fixed by the agent's grants,
-not by anything the agent says. Each agent's "MCP role" section names its
-server.
+Each role has its own coursetools server process, started with that role in
+`COURSETOOLS_ROLE` (§3, "Server registration"). The `retrieval` and `storage`
+servers are the unmodified HTTP MCP servers (`mcp/retrieval/server.py` and
+`mcp/storage/server.py`). Per-role operation access is restricted through
+each agent's `tools` / `disallowedTools` frontmatter, while the `internal`
+classification ceiling, `proj-lessons` project scope, and `calling_role`
+attribution are enforced at the system configuration layer by the
+`PreToolUse` hook `.claude/hooks/enforce-memory-policy.sh` registered in
+`.claude/settings.json`.
 
 Every role can also be invoked directly by a human for standalone work
 (standalone spec, coverage work, feature build, or review).
@@ -67,23 +75,28 @@ re-run, G2 and review again.
 
 ## 3. Tool-grant matrix
 
-Tools are granted in two layers, and a call has to pass **both**:
+Tools are enforced across configuration layers, and a call has to pass all
+applicable checks:
 
-1. **Agent frontmatter** (`tools` / `disallowedTools`) sets which tools Claude
-   Code exposes to the agent.
-2. **MCP allow-list** (`mcp/roles.allowlist.json`, checked by
-   `authorize()` in `mcp/tools_server.py`) sets which tools each role's
-   server will run. The role is the server's launch role, never a call
-   argument.
+1. **Agent frontmatter** (`tools` / `disallowedTools` in `.claude/agents/*.md`)
+   sets which tools Claude Code exposes to each subagent.
+2. **MCP allow-list** (`mcp/roles.allowlist.json`, checked by `authorize()`
+   in `mcp/tools_server.py`) sets which coursetools operations each role's
+   server will run.
+3. **System `PreToolUse` policy hook** (`.claude/settings.json` ->
+   `.claude/hooks/enforce-memory-policy.sh`) enforces `project_id == proj-lessons`,
+   the `internal` classification ceiling on retrieval and storage writes, and
+   non-empty `calling_role` on storage writes before the tool call reaches the
+   unmodified HTTP servers.
 
-Tool names below are written `<tool>`. Each agent's actual grant is
-`mcp__coursetools_<role>__<tool>` on its own server. For example, the
-planner has `mcp__coursetools_planner__file_read`.
+Coursetools names below are written `<tool>`; each agent's actual grant is
+`mcp__coursetools_<role>__<tool>` on its own server. Retrieval and storage
+tools are `mcp__retrieval__retrieve` and `mcp__storage__<tool>`.
 
-Legend: **Yes** = granted in both layers. **Denied** = listed in the agent's
-`disallowedTools` and refused by the server for that role. **Disallowed** =
-listed in `disallowedTools` (built-in tool, no server layer). **-** = not
-listed in the agent's `tools`, so not available.
+Legend: **Yes** = granted in role frontmatter and permitted by server/hook
+policy. **Denied** = listed in `disallowedTools` (and refused by `tools_server.py`
+for coursetools). **Disallowed** = listed in `disallowedTools` (built-in tool).
+**-** = not listed in `tools`, so not available.
 
 | Tool | Orchestrator | Planner | Tester | Implementer | Reviewer |
 |------|:-:|:-:|:-:|:-:|:-:|
@@ -94,39 +107,48 @@ listed in the agent's `tools`, so not available.
 | `git_status` | Yes | Denied | Yes | Yes | Yes |
 | `test_runner` | Denied | Denied | Yes | Denied | Denied |
 | `shell` (simulated) | Denied | Denied | Denied | Denied | Denied |
+| `retrieve` (`retrieval`, ceiling `internal`) | Denied | Yes | Denied | Denied | Yes |
+| `list_entries` (`storage`, ceiling `internal`) | Denied | Yes | Denied | Yes | Denied |
+| `read_entry` (`storage`, ceiling `internal`) | Denied | Yes | Denied | Denied | Denied |
+| `write_entry` (`storage`, ceiling `internal`) | Denied | Denied | Denied | Yes | Denied |
+| `update_entry` (`storage`) | Denied | Denied | Denied | Denied | Denied |
+| `delete_entry` (`storage`) | Denied | Denied | Denied | Denied | Denied |
 | `Edit` (built-in) | Disallowed | Disallowed | Disallowed | Disallowed | Disallowed |
 | `Write`, `Bash`, `Read`, `Skill`, etc. (built-in) | - | - | - | - | - |
 
-The two layers agree for every role.
-
 ### Server registration
 
-`.mcp.json` at the repo root registers five servers, one per role:
-`coursetools_orchestrator`, `coursetools_planner`, `coursetools_tester`,
-`coursetools_implementer` and `coursetools_reviewer`.
-Each runs `uv run --no-project --with "mcp>=1.2,<2" python mcp/tools_server.py`
-from the repo root, with its role in `COURSETOOLS_ROLE`.
+`.mcp.json` at the repo root registers seven servers:
 
-- **The role is fixed at launch.** No tool takes a `role` argument; one
-  passed anyway is ignored. A server started without a known role refuses to
-  start.
-- **Each agent's frontmatter grants only `mcp__coursetools_<own role>__*`**,
-  so a subagent can't reach another role's server.
-- **The main session isn't limited this way.** A human's own Claude Code
-  session sees all five servers and can call any of them. Only subagents are
-  restricted by their frontmatter.
+- Five coursetools stdio servers: `coursetools_orchestrator`, `coursetools_planner`,
+  `coursetools_tester`, `coursetools_implementer`, and `coursetools_reviewer`.
+  Each runs `uv run --no-project --with "mcp>=1.2,<2" python mcp/tools_server.py`
+  from the repo root, with its role in `COURSETOOLS_ROLE`.
+- Two unmodified HTTP MCP servers:
+  - `storage`: `http://127.0.0.1:8001/mcp` (`mcp/storage/server.py`)
+  - `retrieval`: `http://127.0.0.1:8002/mcp` (`mcp/retrieval/server.py`)
 
-- **`mcp` is pinned below 2.** In `mcp` 2.x, `FastMCP` was renamed and the
-  server fails on import.
-- **First launch needs network access** so `uv` can fetch `mcp`. After that
-  it comes from the `uv` cache.
-- **Claude Code asks before it starts servers from a project's
-  `.mcp.json`.** Until all five are approved, a role whose server isn't
-  approved has none of its grants.
-- **Paths are anchored to the server file.** The project root defaults to the
-  parent of `mcp/`, and the allow-list and write-scope files to `mcp/`. That
-  holds wherever the server is started from. `COURSETOOLS_ROOT`,
-  `COURSETOOLS_ALLOWLIST` and `COURSETOOLS_WRITE_SCOPES` override them.
+- **Coursetools role is fixed at launch.** No coursetools tool takes a `role`
+  argument; one passed anyway is ignored.
+- **Retrieval and storage ceilings are enforced in `.claude/settings.json`.**
+  The `PreToolUse` hook `.claude/hooks/enforce-memory-policy.sh` denies any
+  `mcp__retrieval__*` or `mcp__storage__*` call outside `proj-lessons`, any
+  `retrieve` call with `classification_ceiling` above `internal`, and any
+  `write_entry` call with classification above `internal` or missing `calling_role`.
+- **Each agent's frontmatter grants only its permitted tools** and explicitly
+  lists every ungranted retrieval/storage tool in `disallowedTools`.
+- **The main session isn't limited by subagent frontmatter**, though the
+  project-level `PreToolUse` hook still enforces the `proj-lessons` and
+  `internal` policy inside Claude Code sessions.
+
+- **`mcp` is pinned below 2** for `coursetools_*`. In `mcp` 2.x, `FastMCP`
+  was renamed and `tools_server.py` fails on import.
+- **First launch needs network access** so `uv` can fetch dependencies. After
+  that they come from the `uv` cache.
+- **Claude Code asks before it starts servers from a project's `.mcp.json`**
+  (unless pre-enabled in `.claude/settings.local.json`).
+- **Paths are anchored to `tools_server.py`.** `COURSETOOLS_ROOT`,
+  `COURSETOOLS_ALLOWLIST` and `COURSETOOLS_WRITE_SCOPES` override defaults.
 
 ### What each tool actually does
 
@@ -138,6 +160,10 @@ from the repo root, with its role in `COURSETOOLS_ROLE`.
 | `git_status` | Fixed `git status --short` only. Used for the baseline and diff attribution |
 | `test_runner` | Fixed commands only. pyproject: `uv run pytest` (no lint). package.json: `npm install` (if `install`) + `npm test`, or with `suite: "build"`, `npm run build`. The frontend defines no `test` script, so the default frontend suite always fails |
 | `shell` | Never runs anything. It exists so a denied call can be observed |
+| `retrieve` | Semantic vector search (`all-MiniLM-L6-v2`, threshold 0.65) with FTS5 keyword fallback over `.memory/reference`, scoped to `proj-lessons` and capped at ceiling `internal` by `.claude/hooks/enforce-memory-policy.sh` |
+| `list_entries` | Lists metadata (no content) for live `proj-lessons` storage entries |
+| `read_entry` | Reads one live `proj-lessons` storage entry by ID |
+| `write_entry` | Appends a new `public` or `internal` entry to `storage.db` and logs an append-only audit line in `storage-audit.log` |
 
 ### Write scope: enforced by the server
 
@@ -186,7 +212,7 @@ code-vs-spec check catches scope creep in production code.
 ## 4. Gates
 
 | Gate | Checked by | Evidence required | On failure |
-|------|-----------|-------------------|-----------|
+|------|-----------|-------------------|------------|
 | **H1** Spec approval | Human | `spec.md` | Back to planner with notes |
 | **G1** Red proof | Orchestrator | `red-proof.md` with verbatim failing output and every new test file quoted in full | Run fails; escalate; implementer not invoked |
 | **G2** Green intact | Orchestrator | Quoted green output (pytest exit 0, plus `npm run build` exit 0 if frontend files changed) **and** each test file identical to its copy in `red-proof.md` | Changed test file = hard failure, never accepted. Still red with unchanged tests = implementer, shared round budget |
