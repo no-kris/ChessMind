@@ -28,6 +28,15 @@ ENV STOCKFISH_PATH=/usr/games/stockfish \
     UV_LINK_MODE=copy \
     PATH="/opt/venv/bin:$PATH"
 
+# Pre-cache MCP server runtime (CPU-only PyTorch) and retrieval embedding model for offline use
+RUN uv venv /opt/mcp-venv \
+    && uv pip install --python /opt/mcp-venv/bin/python --index-url https://download.pytorch.org/whl/cpu torch \
+    && uv pip install --python /opt/mcp-venv/bin/python fastmcp sqlite-vec sentence-transformers uvicorn \
+    && /opt/mcp-venv/bin/python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
+
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+
 # Claude Code configuration: settings + status line
 RUN mkdir -p /root/.claude
 COPY settings.json /root/.claude/settings.json
