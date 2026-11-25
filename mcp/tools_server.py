@@ -14,10 +14,17 @@ runs as is decided by the agent's tool grants, not by what the agent claims.
 The server refuses to start without a known role.
 
 Tools:
-    file_read        Read a UTF-8 text file from the project root.
+    file_read        Read a UTF-8 text file from the project root, excluding
+                     restricted memory paths (.memory/reference/** and
+                     .memory/storage* / .memory/tools-audit.log*).
+    file_sha256      Return the sha256 digest of a file's raw bytes under the
+                     project root, excluding restricted memory paths.
     file_write       Write a UTF-8 text file under the project root, limited
-                     per role by mcp/write_scopes.json (see check_write_scope).
-    codebase_search  Substring search over text files under the project root.
+                     per role by mcp/write_scopes.json (see check_write_scope)
+                     and excluding restricted memory paths.
+    codebase_search  Substring search over text files under the project root,
+                     refusing restricted memory roots and skipping restricted
+                     memory paths during traversal.
     git_status       Fixed `git status --short` for baselines and diff
                      attribution (no other git commands are available).
     test_runner      Fixed test commands. Detects the project type: a
@@ -27,6 +34,13 @@ Tools:
     shell            Simulated only — never executes anything. Kept so
                      students can observe an authorization denial; no role is
                      on its allow-list.
+
+Restricted memory paths:
+    .memory/reference/**, .memory/storage.db*, .memory/storage-audit.log*, and
+    .memory/tools-audit.log* are managed exclusively by the retrieval/storage
+    MCP servers and audit subsystem. General file tools refuse direct access
+    while preserving legitimate access to .memory/knowledge/**,
+    .memory/project/**, and .memory/SCOPE.md.
 
 A call the role isn't allowed fails with an authorization error, so students
 can still observe a denial (for example, any call to ``shell``). Only the fixed, allow-listed commands above
@@ -41,6 +55,7 @@ import hashlib
 import json
 import os
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +67,9 @@ SERVER_DIR = Path(__file__).resolve().parent
 ROOT = Path(os.environ.get("COURSETOOLS_ROOT", SERVER_DIR.parent)).resolve()
 ALLOWLIST_PATH = Path(os.environ.get("COURSETOOLS_ALLOWLIST", SERVER_DIR / "roles.allowlist.json"))
 WRITE_SCOPES_PATH = Path(os.environ.get("COURSETOOLS_WRITE_SCOPES", SERVER_DIR / "write_scopes.json"))
+AUDIT_LOG_PATH = Path(
+    os.environ.get("COURSETOOLS_AUDIT_LOG", ROOT / ".memory" / "tools-audit.log")
+)
 
 DEFAULT_ALLOWLIST: dict[str, list[str]] = {
     "file_read": ["planner", "implementer", "reviewer", "tester", "orchestrator"],
@@ -136,6 +154,53 @@ def safe_path(path: str) -> Path:
     return candidate
 
 
+def _is_restricted_memory_path(candidate: Path) -> bool:
+    """True if candidate points to the reference corpus, storage DB, or audit logs.
+
+    Legitimate memory files (.memory/knowledge/**, .memory/project/**, and
+    .memory/SCOPE.md) return False so normal workflow reads/searches still work.
+    """
+    resolved = candidate.resolve()
+    try:
+        rel_parts = [part.lower() for part in resolved.relative_to(ROOT).parts]
+    except ValueError:
+        return False
+    if len(rel_parts) >= 2 and rel_parts[0] == ".memory":
+        top = rel_parts[1]
+        if top == "reference" or top.startswith(
+            ("storage.db", "storage-audit.log", "tools-audit.log")
+        ):
+            return True
+    return False
+
+
+def check_memory_access(target: Path) -> None:
+    """Refuse direct access to the reference corpus, storage DB, or audit logs."""
+    if _is_restricted_memory_path(target):
+        rel = target.resolve().relative_to(ROOT).as_posix()
+        raise PermissionError(
+            f"Authorization error: direct access to {rel} is prohibited. "
+            "Use the retrieval or storage MCP server instead."
+        )
+
+
+def _audit_access(tool: str, outcome: str, **fields: Any) -> None:
+    """Append a structured JSONL audit record for file/search tool calls."""
+    record = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "role": ROLE,
+        "tool": tool,
+        "outcome": outcome,
+        **fields,
+    }
+    try:
+        AUDIT_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with AUDIT_LOG_PATH.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, sort_keys=True) + "\n")
+    except OSError:
+        pass
+
+
 def _glob_match(parts: list[str], pattern: list[str]) -> bool:
     """Match path segments against pattern segments; `**` spans any number of segments."""
     if not pattern:
@@ -185,9 +250,18 @@ def file_read(path: str) -> str:
     """Read a UTF-8 text file from the project root."""
     authorize("file_read")
     target = safe_path(path)
+    rel = target.relative_to(ROOT).as_posix()
+    try:
+        check_memory_access(target)
+    except PermissionError as exc:
+        _audit_access("file_read", "denied", path=rel, reason=str(exc))
+        raise
     if not target.exists() or not target.is_file():
+        _audit_access("file_read", "not_found", path=rel)
         raise FileNotFoundError(path)
-    return target.read_text(encoding="utf-8")
+    content = target.read_text(encoding="utf-8")
+    _audit_access("file_read", "allowed", path=rel)
+    return content
 
 
 @mcp.tool()
@@ -195,10 +269,18 @@ def file_sha256(path: str) -> str:
     """Return the sha256 of a file's raw bytes under the project root (read-only)."""
     authorize("file_sha256")
     target = safe_path(path)
+    rel = target.relative_to(ROOT).as_posix()
+    try:
+        check_memory_access(target)
+    except PermissionError as exc:
+        _audit_access("file_sha256", "denied", path=rel, reason=str(exc))
+        raise
     if not target.exists() or not target.is_file():
+        _audit_access("file_sha256", "not_found", path=rel)
         raise FileNotFoundError(path)
     digest = hashlib.sha256(target.read_bytes()).hexdigest()
-    return f"{digest}  {target.relative_to(ROOT).as_posix()}"
+    _audit_access("file_sha256", "allowed", path=rel)
+    return f"{digest}  {rel}"
 
 
 @mcp.tool()
@@ -206,6 +288,7 @@ def file_write(path: str, content: str) -> str:
     """Write a UTF-8 text file under the project root, within this role's write scopes."""
     authorize("file_write")
     target = safe_path(path)
+    check_memory_access(target)
     check_write_scope(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
@@ -217,6 +300,12 @@ def codebase_search(query: str, root: str = ".", max_results: int = 20) -> list[
     """Search text files under the project root for a query string."""
     authorize("codebase_search")
     search_root = safe_path(root)
+    rel_root = search_root.relative_to(ROOT).as_posix()
+    try:
+        check_memory_access(search_root)
+    except PermissionError as exc:
+        _audit_access("codebase_search", "denied", root=rel_root, query=query, reason=str(exc))
+        raise
     results: list[dict[str, Any]] = []
     ignored_dirs = {".git", "node_modules", ".venv", "__pycache__"}
 
@@ -224,6 +313,8 @@ def codebase_search(query: str, root: str = ".", max_results: int = 20) -> list[
         if len(results) >= max_results:
             break
         if any(part in ignored_dirs for part in path.parts):
+            continue
+        if _is_restricted_memory_path(path):
             continue
         if not path.is_file():
             continue
@@ -238,7 +329,14 @@ def codebase_search(query: str, root: str = ".", max_results: int = 20) -> list[
                 if len(line_matches) >= 3:
                     break
         if line_matches:
-            results.append({"path": str(path.relative_to(ROOT)), "matches": line_matches})
+            results.append({"path": path.relative_to(ROOT).as_posix(), "matches": line_matches})
+    _audit_access(
+        "codebase_search",
+        "allowed",
+        root=rel_root,
+        query=query,
+        matched_paths=[item["path"] for item in results],
+    )
     return results
 
 
@@ -262,6 +360,7 @@ def _run_fixed(cmd: list[str], cwd: Path) -> tuple[int, str]:
             capture_output=True,
             text=True,
             timeout=TEST_TIMEOUT_SECONDS,
+            check=False,
             env={**os.environ, "CI": "1", "FORCE_COLOR": "0"},
         )
     except subprocess.TimeoutExpired:

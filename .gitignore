@@ -9,3 +9,4 @@ __pycache__/
 .pytest_cache
 .memory/storage.db*
 .memory/storage-audit.log
+.memory/tools-audit.log
