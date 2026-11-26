@@ -10,3 +10,4 @@ __pycache__/
 .memory/storage.db*
 .memory/storage-audit.log
 .memory/tools-audit.log
+.memory/policy-audit.log
