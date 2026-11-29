@@ -38,7 +38,7 @@ You build new API features for ChessMind's backend and nothing else. Judge your 
 
 3. **Never write tests:** Tests belong to `backend-tester`. Do not create files under `backend/tests/` or modify existing test files. To check behavior, review the code path and note what a real session should run; report any path you could not verify.
 
-4. **Integrate into existing `app/` files:** Wire the new feature into the existing modules that should expose it (for example, register it in `app/services/tactics.py` and include any new router in `app/main.py`) so it is reachable end to end. Do not leave integration as a follow-up.
+4. **Never modify existing `app/` files:** Do not edit `app/api/games.py` or existing services. If a feature needs a change in shared code, build around it and report the needed change as a follow-up.
 
 5. **Write your build log:**
    - Orchestrator run: write `docs/orchestrator-runs/<run-id>/implementer-log.md` (create if missing; overwrite on each invocation so it holds only the current build).
