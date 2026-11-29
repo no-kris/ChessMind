@@ -1,8 +1,8 @@
 # Storage and Retrieval Access Review (TDD Orchestration)
 
-**Date:** 2026-11-23  
+**Date:** 2026-11-23 (updated 2026-11-25)  
 **Project scope:** proj-lessons  
-**Servers reviewed:** `mcp/retrieval/server.py` (`retrieval`, HTTP port 8002) and `mcp/storage/server.py` (`storage`, HTTP port 8001) — both left unmodified  
+**Servers reviewed:** `mcp/retrieval/server.py` (`retrieval`, HTTP port 8002), `mcp/storage/server.py` (`storage`, HTTP port 8001) — both left unmodified — and `mcp/tools_server.py` (`coursetools_*`, stdio per role)  
 **Workflow reference:** `docs/routing-and-tool-grant-map.md`
 
 ## Design Principles
@@ -10,7 +10,7 @@
 - **Least privilege:** Only grant a server or operation when a role cannot fulfill its bounded responsibility without it. Roles that do not need retrieval or storage receive neither.
 - **No destructive storage access for subagents:** No subagent is granted `update_entry` or `delete_entry`. Stored lessons are append-only for subagents; updates and soft-deletes stay human-only.
 - **Hard internal ceiling:** Every role with retrieval or storage access is capped at internal (permitted: public, internal; denied: confidential, secret).
-- **Config-enforced, not prompt-only:** Tool availability is enforced through each agent's `tools` and `disallowedTools` frontmatter in `.claude/agents/*.md`, while classification ceilings, project scoping, and `calling_role` attribution are enforced at the system layer via `.claude/settings.json` (`PreToolUse` hook `.claude/hooks/enforce-memory-policy.sh`) and the storage server's built-in write validation.
+- **Config- and server-enforced, not prompt-only:** Tool availability is enforced through each agent's `tools` and `disallowedTools` frontmatter in `.claude/agents/*.md`; classification ceilings, project scoping, and `calling_role` attribution are enforced via `.claude/settings.json` (`PreToolUse` hook `.claude/hooks/enforce-memory-policy.sh`) and the storage server's built-in write validation; and direct bypass via general file tools is blocked in `mcp/tools_server.py`.
 
 ## Role-by-Role Access Matrix
 
@@ -49,7 +49,7 @@
 
 ## Enforcement Through Role and System Configuration
 
-Both `mcp/retrieval/server.py` and `mcp/storage/server.py` remain unmodified. Access rules and classification ceilings are enforced through three configuration layers:
+Both `mcp/retrieval/server.py` and `mcp/storage/server.py` remain unmodified. Access rules, classification ceilings, and non-bypass boundaries are enforced through four layers:
 
 1. **Server registration (`.mcp.json` and `.claude/settings.local.json`):**
    - Registers the unmodified HTTP MCP servers `storage` (`http://127.0.0.1:8001/mcp`) and `retrieval` (`http://127.0.0.1:8002/mcp`) alongside the five `coursetools_*` stdio servers.
@@ -62,3 +62,7 @@ Both `mcp/retrieval/server.py` and `mcp/storage/server.py` remain unmodified. Ac
      - Denies any `mcp__retrieval__retrieve` call whose `classification_ceiling` is above internal (so no subagent can request `confidential` or `secret`).
      - Denies any `mcp__storage__write_entry` call whose `classification` is above internal or whose `calling_role` is empty or `unknown`.
    - In addition, `mcp/storage/server.py` rejects `confidential` and `secret` writes at the server layer and writes an append-only audit trail to `storage-audit.log`.
+4. **Non-bypass path isolation and path-level auditing (`mcp/tools_server.py`):**
+   - `check_memory_access()` in `mcp/tools_server.py` refuses direct `file_read`, `file_sha256`, `file_write`, and `codebase_search` (when targeting a restricted root) on `.memory/reference/**`, `.memory/storage.db*`, `.memory/storage-audit.log*`, and `.memory/tools-audit.log*`, and skips those paths (including symlinks resolving to them) during broad `codebase_search` traversals.
+   - Legitimate reads and searches on `.memory/knowledge/**` (such as `testing-standards.md` and `coding-standards.md`), `.memory/project/**`, and `.memory/SCOPE.md` remain permitted.
+   - Every `file_read`, `file_sha256`, and `codebase_search` call (including outcome, path/root/query, and `matched_paths`) is appended server-side to `.memory/tools-audit.log` (gitignored) with the fixed launch role (`COURSETOOLS_ROLE`) so future runs automatically produce a complete path-level audit trail.

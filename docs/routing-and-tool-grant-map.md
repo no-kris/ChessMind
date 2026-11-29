@@ -10,7 +10,7 @@ storage/retrieval access review, see
 Sources: the five agent files in `.claude/agents/`, `.mcp.json`,
 `.claude/settings.json`, `.claude/hooks/enforce-memory-policy.sh`,
 `mcp/tools_server.py`, `mcp/roles.allowlist.json`, `mcp/write_scopes.json`,
-`mcp/retrieval/server.py`, `mcp/storage/server.py`. Last updated: 2026-11-23.
+`mcp/retrieval/server.py`, `mcp/storage/server.py`. Last updated: 2026-11-25.
 
 ---
 
@@ -80,9 +80,13 @@ applicable checks:
 
 1. **Agent frontmatter** (`tools` / `disallowedTools` in `.claude/agents/*.md`)
    sets which tools Claude Code exposes to each subagent.
-2. **MCP allow-list** (`mcp/roles.allowlist.json`, checked by `authorize()`
-   in `mcp/tools_server.py`) sets which coursetools operations each role's
-   server will run.
+2. **MCP allow-list & memory path guard** (`mcp/roles.allowlist.json`, checked
+   by `authorize()` and `check_memory_access()` in `mcp/tools_server.py`) sets
+   which coursetools operations each role's server will run, blocks direct file
+   or search access to `.memory/reference/**`, `.memory/storage.db*`,
+   `.memory/storage-audit.log*`, and `.memory/tools-audit.log*` while preserving
+   `.memory/knowledge/**`, `.memory/project/**`, and `.memory/SCOPE.md`, and
+   records path-level read/search audit events in `.memory/tools-audit.log`.
 3. **System `PreToolUse` policy hook** (`.claude/settings.json` ->
    `.claude/hooks/enforce-memory-policy.sh`) enforces `project_id == proj-lessons`,
    the `internal` classification ceiling on retrieval and storage writes, and
@@ -102,6 +106,7 @@ for coursetools). **Disallowed** = listed in `disallowedTools` (built-in tool).
 |------|:-:|:-:|:-:|:-:|:-:|
 | `Task` (spawn subagents) | Yes | - | - | - | - |
 | `file_read` | Yes | Yes | Yes | Yes | Yes |
+| `file_sha256` | - | - | Yes | - | - |
 | `file_write` | Yes | Yes | Yes | Yes | Yes |
 | `codebase_search` | Denied | Yes | Denied | Yes | Yes |
 | `git_status` | Yes | Denied | Yes | Yes | Yes |
@@ -148,15 +153,17 @@ for coursetools). **Disallowed** = listed in `disallowedTools` (built-in tool).
 - **Claude Code asks before it starts servers from a project's `.mcp.json`**
   (unless pre-enabled in `.claude/settings.local.json`).
 - **Paths are anchored to `tools_server.py`.** `COURSETOOLS_ROOT`,
-  `COURSETOOLS_ALLOWLIST` and `COURSETOOLS_WRITE_SCOPES` override defaults.
+  `COURSETOOLS_ALLOWLIST`, `COURSETOOLS_WRITE_SCOPES`, and
+  `COURSETOOLS_AUDIT_LOG` override defaults.
 
 ### What each tool actually does
 
 | Tool | Behavior |
 |------|----------|
-| `file_read` | Reads any UTF-8 file under the project root |
-| `file_write` | Writes a file under the project root and creates parent dirs, but only inside the calling role's scopes in `mcp/write_scopes.json` (see below) |
-| `codebase_search` | Case-insensitive substring search. Max 20 files, 3 lines each. Skips `.git`, `node_modules`, `.venv`, `__pycache__` |
+| `file_read` | Reads a UTF-8 file under the project root; refuses `.memory/reference/**`, `.memory/storage.db*`, `.memory/storage-audit.log*`, and `.memory/tools-audit.log*` while permitting `.memory/knowledge/**`, `.memory/project/**`, and `.memory/SCOPE.md`; appends path-level audit records to `.memory/tools-audit.log` |
+| `file_sha256` | Returns the sha256 of a file's raw bytes under the project root; applies the same restricted-memory refusal and audit logging as `file_read` |
+| `file_write` | Writes a file under the project root and creates parent dirs, refusing restricted memory paths and limiting writes to the calling role's scopes in `mcp/write_scopes.json` (see below) |
+| `codebase_search` | Case-insensitive substring search. Max 20 files, 3 lines each. Refuses restricted memory roots, skips `.git`, `node_modules`, `.venv`, `__pycache__`, and all restricted memory paths (including symlinks resolving to them), and logs `root`, `query`, and `matched_paths` to `.memory/tools-audit.log` |
 | `git_status` | Fixed `git status --short` only. Used for the baseline and diff attribution |
 | `test_runner` | Fixed commands only. pyproject: `uv run pytest` (no lint). package.json: `npm install` (if `install`) + `npm test`, or with `suite: "build"`, `npm run build`. The frontend defines no `test` script, so the default frontend suite always fails |
 | `shell` | Never runs anything. It exists so a denied call can be observed |

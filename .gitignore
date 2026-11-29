@@ -7,3 +7,7 @@ __pycache__/
 .env.local
 .ruff_cache
 .pytest_cache
+.memory/storage.db*
+.memory/storage-audit.log
+.memory/tools-audit.log
+.memory/policy-audit.log
