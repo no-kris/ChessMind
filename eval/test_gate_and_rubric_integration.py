@@ -50,7 +50,7 @@ class TestGateAndRubricIntegration(unittest.TestCase):
         output = buf.getvalue()
         self.assertEqual(rc, 1)
         self.assertIn("[FAIL] latency (latency): run duration 947.8s", output)
-        self.assertIn("16/17 deterministic checks passed.", output)
+        self.assertIn("17/18 deterministic checks passed.", output)
         self.assertIn("Deterministic checks failed; skipping the rubric suite.", output)
         self.assertNotIn("Running rubric suite", output)
         self.assertNotIn("rubric:aggregate", output)
@@ -140,7 +140,7 @@ class TestGateAndRubricIntegration(unittest.TestCase):
         self.assertEqual(mock_judge.call_count, 4)
 
         # Confirm ordering: deterministic gate output strictly precedes rubric execution.
-        gate_pos = output.index("17/17 deterministic checks passed.")
+        gate_pos = output.index("18/18 deterministic checks passed.")
         rubric_pos = output.index("Running rubric suite")
         self.assertLess(gate_pos, rubric_pos)
 

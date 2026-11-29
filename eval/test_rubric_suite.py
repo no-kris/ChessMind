@@ -491,7 +491,7 @@ def run_self_test() -> int:
         pass_out = pass_buf.getvalue()
         assert pass_rc == 0, f"expected exit 0 on passing fixture, got {pass_rc}"
         assert mock_judge.call_count == 4, f"expected 4 judge calls, got {mock_judge.call_count}"
-        assert pass_out.index("17/17 deterministic checks passed.") < pass_out.index("Running rubric suite")
+        assert pass_out.index("18/18 deterministic checks passed.") < pass_out.index("Running rubric suite")
         for label in (
             "[PASS] rubric:correctness: scored 4/4 (needs 3).",
             "[PASS] rubric:task_adherence: scored 4/4 (needs 3).",
@@ -503,7 +503,7 @@ def run_self_test() -> int:
             assert label in pass_out, f"missing expected output line: {label}"
 
     print("[PASS] self-test: deterministic failure skipped judge (call_count=0).")
-    print("[PASS] self-test: passing fixture ran 17/17 checks, 4 rubric dimensions, and aggregate (15/16).")
+    print("[PASS] self-test: passing fixture ran 18/18 checks, 4 rubric dimensions, and aggregate (15/16).")
     return 0
 
 

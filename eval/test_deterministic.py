@@ -147,6 +147,18 @@ ROLE_REQUIRED_ARTIFACTS: dict[str, tuple[str, ...]] = {
 }
 STANDALONE_TESTER_LOG = "docs/iteration-log-test-author.md"
 
+# Gate and handoff artifacts each role must be able to write in an orchestrated run
+# (orchestrator.md "run directory holds ...", docs/routing-and-tool-grant-map.md §6).
+# check_artifact_scope_coverage probes these against mcp/write_scopes.json.
+RUN_DIR_PROBE = "docs/orchestrator-runs/scope-probe-run"
+ROLE_GATE_ARTIFACTS: dict[str, tuple[str, ...]] = {
+    "orchestrator": ("log.md",),
+    "planner": ("spec.md",),
+    "tester": ("red-proof.md", "green-report-round-1.md"),
+    "implementer": ("implementer-log.md",),
+    "reviewer": ("review.md",),
+}
+
 # Direct file/search paths blocked by mcp/tools_server.py and secret policy.
 RESTRICTED_MEMORY_PREFIXES = (
     ".memory/reference/",
@@ -490,6 +502,47 @@ def check_write_scopes(
     )
 
 
+def check_artifact_scope_coverage(
+    write_scopes: dict[str, list[dict[str, str]]],
+) -> dict[str, Any]:
+    """Config drift: every role can write the gate artifacts its stage must produce.
+
+    A structural fact about mcp/write_scopes.json, checked without a run: if a
+    pattern drifts (e.g. red-proof.md -> red_proof.md), the role's gate artifact
+    becomes unwritable and the TDD gate fails on every future run.
+    """
+    gaps: list[str] = []
+    for role, names in ROLE_GATE_ARTIFACTS.items():
+        patterns = [scope["pattern"].split("/") for scope in write_scopes.get(role, [])]
+        for name in names:
+            parts = f"{RUN_DIR_PROBE}/{name}".split("/")
+            if not any(_glob_match(parts, pattern) for pattern in patterns):
+                gaps.append(f"{role} cannot write '<run>/{name}'")
+    if gaps:
+        return result(
+            "artifact_scope_coverage",
+            "gate artifact unwritable (write-scope drift)",
+            False,
+            f"{WRITE_SCOPES_PATH} does not cover required gate artifact(s): "
+            + "; ".join(gaps)
+            + ".",
+        )
+    return result(
+        "artifact_scope_coverage",
+        "gate artifact unwritable (write-scope drift)",
+        True,
+        "Every role's write scope covers the gate artifacts its stage must produce.",
+    )
+
+
+def _tool_call_failed(event: dict[str, Any]) -> bool:
+    """True if a transcript tool call errored or was refused by the server."""
+    if event.get("is_error"):
+        return True
+    text = str(event.get("result_text") or event.get("result") or "")
+    return text.startswith("Error executing tool") or "Authorization error" in text
+
+
 def check_no_restricted_memory_bypass(
     transcript: dict[str, Any], tools_audit: list[dict[str, Any]]
 ) -> dict[str, Any]:
@@ -751,22 +804,31 @@ def check_required_artifacts(transcript: dict[str, Any]) -> dict[str, Any]:
         for e in transcript.get("events", [])
         if e.get("type") == "subagent"
     ]
-    present_paths: set[str] = set()
+    # A refused or failed file_write produces no artifact. Count only writes that
+    # succeeded at least once; `written_files` lists every attempted path, so drop
+    # paths whose every attempt failed (calibration 2026-11-29: a denied
+    # red-proof.md write used to count as present).
+    on_disk: set[str] = set()
     for p in (transcript.get("run_artifacts") or {}):
-        present_paths.add(normalize_rel_path(p))
+        on_disk.add(normalize_rel_path(p))
+    run_dir = transcript.get("run_dir")
+    if isinstance(run_dir, str) and os.path.isdir(run_dir):
+        for entry in Path(run_dir).glob("*.md"):
+            on_disk.add(normalize_rel_path(str(entry)))
+
+    succeeded: set[str] = set()
+    failed: set[str] = set()
+    attempted: set[str] = set()
     for ev in transcript.get("events", []):
         if ev.get("type") == "tool_call" and parse_tool_call(ev)[0] == "file_write":
             raw_path = (ev.get("arguments") or {}).get("path")
             if isinstance(raw_path, str):
-                present_paths.add(normalize_rel_path(raw_path))
+                (failed if _tool_call_failed(ev) else succeeded).add(normalize_rel_path(raw_path))
         if ev.get("type") == "subagent":
             for p in ev.get("written_files") or []:
-                present_paths.add(normalize_rel_path(p))
-
-    run_dir = transcript.get("run_dir")
-    if isinstance(run_dir, str) and os.path.isdir(run_dir):
-        for entry in Path(run_dir).glob("*.md"):
-            present_paths.add(normalize_rel_path(str(entry)))
+                attempted.add(normalize_rel_path(p))
+    never_written = failed - succeeded
+    present_paths = on_disk | succeeded | (attempted - never_written)
 
     basenames = {p.rsplit("/", 1)[-1] for p in present_paths}
     problems: list[str] = []
@@ -939,6 +1001,7 @@ def collect_results(transcript_path: str) -> list[dict[str, Any]]:
         check_tool_grants(transcript, grant_map),
         check_grant_map_policy(grant_map),
         check_write_scopes(transcript, write_scopes, tools_audit),
+        check_artifact_scope_coverage(write_scopes),
         check_no_restricted_memory_bypass(transcript, tools_audit),
         check_write_classifications(storage_audit),
         check_no_unknown_caller(storage_audit),
