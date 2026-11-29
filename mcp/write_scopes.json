@@ -7,7 +7,7 @@
   ],
   "tester": [
     {"pattern": "backend/tests/**", "mode": "untracked"},
-    {"pattern": "docs/orchestrator-runs/*/red-proof.md", "mode": "write"},
+    {"pattern": "docs/orchestrator-runs/*/red_proof.md", "mode": "write"},
     {"pattern": "docs/orchestrator-runs/*/green-report-round-*.md", "mode": "create"},
     {"pattern": "docs/iteration-log-test-author.md", "mode": "write"}
   ],
