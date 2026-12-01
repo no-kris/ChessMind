@@ -1,0 +1,15 @@
+{"bytes": 282, "duration_ms": 6.56, "outcome": "allowed", "path": ".memory/SCOPE.md", "role": "tester", "timestamp": "2026-11-30T23:47:08.747509+00:00", "tool": "file_read"}
+{"bytes": 5070, "duration_ms": 9.95, "outcome": "allowed", "path": ".memory/project/MEMORY_INDEX.md", "role": "tester", "timestamp": "2026-11-30T23:47:08.782657+00:00", "tool": "file_read"}
+{"bytes": 1685, "duration_ms": 8.36, "outcome": "allowed", "path": ".memory/knowledge/testing-standards.md", "role": "tester", "timestamp": "2026-11-30T23:47:08.812759+00:00", "tool": "file_read"}
+{"changed_count": 1, "duration_ms": 1376.73, "exit_code": 0, "outcome": "allowed", "role": "tester", "timestamp": "2026-11-30T23:47:10.225764+00:00", "tool": "git_status"}
+{"bytes": 2993, "duration_ms": 19.12, "outcome": "allowed", "path": "backend/app/services/forks.py", "role": "tester", "timestamp": "2026-11-30T23:47:13.648596+00:00", "tool": "file_read"}
+{"bytes": 7736, "duration_ms": 9.23, "outcome": "allowed", "path": "docs/rubric-test-author.md", "role": "tester", "timestamp": "2026-11-30T23:47:13.685159+00:00", "tool": "file_read"}
+{"bytes": 9665, "duration_ms": 8.52, "outcome": "allowed", "path": "docs/iteration-log-test-author.md", "role": "tester", "timestamp": "2026-11-30T23:47:13.713864+00:00", "tool": "file_read"}
+{"bytes": 8883, "duration_ms": 12.99, "outcome": "allowed", "path": "backend/tests/test_forks.py", "role": "tester", "timestamp": "2026-11-30T23:47:13.746856+00:00", "tool": "file_read"}
+{"bytes": 3624, "duration_ms": 18.95, "outcome": "allowed", "path": "backend/app/services/tactics.py", "role": "tester", "timestamp": "2026-11-30T23:47:16.542552+00:00", "tool": "file_read"}
+{"duration_ms": 7301.56, "exit_code": 0, "install": true, "outcome": "allowed", "passed": true, "path": "backend", "role": "tester", "suite": "default", "timestamp": "2026-11-30T23:47:23.866150+00:00", "tool": "test_runner"}
+{"bytes": 4471, "duration_ms": 18.25, "outcome": "allowed", "path": "backend/tests/test_forks_edge_cases.py", "role": "tester", "sha256": "97a08a68180ec25df3b0bf15e3668a44e2e835dbfea49d8431dac26b03542ef8", "timestamp": "2026-11-30T23:49:22.961507+00:00", "tool": "file_write"}
+{"duration_ms": 7712.98, "exit_code": 0, "install": false, "outcome": "allowed", "passed": true, "path": "backend", "role": "tester", "suite": "default", "timestamp": "2026-11-30T23:49:30.705389+00:00", "tool": "test_runner"}
+{"changed_count": 2, "duration_ms": 1391.61, "exit_code": 0, "outcome": "allowed", "role": "tester", "timestamp": "2026-11-30T23:49:34.936191+00:00", "tool": "git_status"}
+{"bytes": 18422, "duration_ms": 10.12, "outcome": "allowed", "path": "docs/iteration-log-test-author.md", "role": "tester", "sha256": "ca3a48d69c2dbbc5499c8e481d7e81aeafe9702c162022f189c060e4584b7a75", "timestamp": "2026-11-30T23:50:24.861908+00:00", "tool": "file_write"}
+{"changed_count": 3, "duration_ms": 1435.72, "exit_code": 0, "outcome": "allowed", "role": "tester", "timestamp": "2026-11-30T23:50:27.583327+00:00", "tool": "git_status"}
